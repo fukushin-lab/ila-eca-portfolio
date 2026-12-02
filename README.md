@@ -307,18 +307,18 @@ Kubernetes上で、Webからの要求を受け付けるコンテナと、キュ�
 
 ILA/ECA本体をAWS上に実装し、検証環境にデプロイしました。主要なAWSリソースを手動で構築し、ローカル版の処理をAWSで動かすために、Web画面、非同期ジョブ、AI推論、データ保存の役割を分けました。
 
-Web画面はAmplify HostingとCognito、APIはAPI GatewayとLambdaで構成しました。画面から受け付けた依頼は、Step Functionsが管理し、ECS Fargateのワーカーが非同期で処理します。AI処理はAgentCore Runtime上のLangGraphからAmazon Bedrockを呼び出す構成とし、案件・ジョブの状態はRDS for PostgreSQL、資料・成果物・原応答はS3に保存します。検証対象アプリとGitLab・AWX・Prometheusは、本体の実行基盤とは分けてEKSに配置しました。
+Web画面はAmplify HostingとCognito、APIはAPI GatewayとLambdaで構成しました。画面から受け付けた依頼は、Step Functionsが管理し、ECS Fargateのワーカーが非同期で処理します。AI処理はAgentCore Runtime上のLangGraphからAmazon Bedrockを呼び出す構成とし、案件・ジョブの状態はRDS for PostgreSQL、資料・成果物・Bedrockの未加工の応答はS3に保存します。検証対象アプリとGitLab・AWX・Prometheusは、本体の実行基盤とは分けてEKSに配置しました。
 
 [![ILA/ECA本体をAWSに配置した構成図](ila-eca/docs/aws/images/aws-architecture.png)](ila-eca/docs/aws/images/aws-architecture.png)
 
-AWS上では、Cognitoログイン、案件作成と資料登録、ECSでの非同期処理、EKSへの読み取り接続を確認しました。架空のEKS検証アプリでは、実モデルによる原因調査と対応計画から、GitLabでの変更案の承認（承認権限のあるユーザーがApprove）、変更直前の承認・対象版の再照合、AWXでの限定復旧までを確認しました。
+AWS上では、Cognitoログイン、案件作成と資料登録、ECSでの非同期処理、EKSへの読み取り接続を確認しました。架空のEKS検証アプリでは、Bedrockを使って障害の原因を調べ、対応案を作成しました。その後、承認権限のあるユーザーがGitLabで変更案を承認し、変更直前に承認と対象の版を再確認したうえで、AWXで対象を限定して復旧できることを確認しました。
 
 | 項目 | 確認結果 |
 |---|---|
-| 承認と変更 | GitLabのMR !3を、承認権限のあるユーザーがApprove。本体での追加承認はなく、AWX job5がデモアプリのService selectorだけを復旧 |
+| 承認と変更 | GitLabのMR !3を、承認権限のあるユーザーがApprove。本体での追加承認はなく、AWXのジョブ5で、デモアプリの通信先を決める設定（Service selector）だけを修正 |
 | 復旧確認 | AWX終了後に、アプリがHTTPで正常に応答したことを確認。準備完了のPodと利用可能な接続先（Endpoint）は各1件で、対象アラートは0件。本体は `VERIFIED_RECOVERED`、Step Functionsは `SUCCEEDED` |
 | AI処理 | BedrockのGPT-6.2 Astraを上限2回中2回使用。復旧確認時の追加呼び出しなし |
-| 画面 | Amplify Gen3で、本人のCognitoログイン、保存済み成果物・復旧結果の参照と更新を確認 |
+| 画面 | Amplify Gen3で配信した画面にCognitoでログインし、保存済みの成果物と復旧結果を表示できること、画面の更新後も表示できることを確認 |
 
 [60秒のデモ](ila-eca/docs/aws/demo.mp4)は保存済みの実測を表示した画面です。[実測の要約](ila-eca/docs/aws/results.json)も掲載しています。
 
@@ -329,9 +329,9 @@ AWS上では、Cognitoログイン、案件作成と資料登録、ECSでの非�
 
 [![Step Functions内部の通常レビューとGitLab承認付き復旧のフロー](ila-eca/docs/aws/images/aws-step-functions-flow.png)](ila-eca/docs/aws/images/aws-step-functions-flow.png)
 
-[![AgentCore内の推論要求・実行・原応答保存](ila-eca/docs/aws/images/aws-agentcore-flow.png)](ila-eca/docs/aws/images/aws-agentcore-flow.png)
+[![AgentCoreでBedrockに依頼し、応答を保存する流れ](ila-eca/docs/aws/images/aws-agentcore-flow.png)](ila-eca/docs/aws/images/aws-agentcore-flow.png)
 
-Step Functionsは工程を管理し、変更案は承認権限のあるユーザーがGitLabでApproveします。ECSが変更直前に承認者、承認対象版、変更対象を照合します。AgentCoreではジョブごとに推論を予約し、結果が不明でも自動再送しません。ECSが原応答と根拠を照合し、検査を通過した成果物を登録します。
+Step Functionsは工程を管理し、変更案は承認権限のあるユーザーがGitLabでApproveします。ECSが変更直前に承認者、承認対象版、変更対象を照合します。AgentCoreではジョブごとに推論を予約し、結果が不明でも自動再送しません。Bedrockの応答は加工せずに保存します。ECSは、応答が元の依頼に対応しているか、提案が参照した資料や調査結果が実際にモデルへ渡した情報に含まれているかを確認します。検査を通過した結果を成果物として登録します。
 
 </details>
 
