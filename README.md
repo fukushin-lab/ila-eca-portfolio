@@ -311,25 +311,27 @@ Web画面はAmplify HostingとCognito、APIはAPI GatewayとLambdaで構成し�
 
 [![ILA/ECA本体をAWSに配置した構成図](ila-eca/docs/aws/images/aws-architecture.png)](ila-eca/docs/aws/images/aws-architecture.png)
 
-AWS上では、Cognitoログイン、案件作成と資料登録、ECSでの非同期処理、EKSへの読み取り接続を確認しました。架空のEKS検証アプリでは、実モデルによる原因調査と対応計画から、本人のGitLab標準Approve、変更直前の承認・対象版の再照合、AWXでの限定復旧までを確認しました。
+AWS上では、Cognitoログイン、案件作成と資料登録、ECSでの非同期処理、EKSへの読み取り接続を確認しました。架空のEKS検証アプリでは、実モデルによる原因調査と対応計画から、GitLabでの変更案の承認（承認権限のあるユーザーがApprove）、変更直前の承認・対象版の再照合、AWXでの限定復旧までを確認しました。
 
 | 項目 | 確認結果 |
 |---|---|
-| 承認と変更 | GitLab MR !3を本人がApprove。本体での追加承認はなく、AWX job5がデモアプリのService selectorだけを復旧 |
-| 復旧確認 | AWX終了後の新しい観測で、Ready Pod 1、Ready Endpoint 1、HTTP監視成功、対象アラート0を確認。本体は `VERIFIED_RECOVERED`、Step Functionsは `SUCCEEDED` |
+| 承認と変更 | GitLabのMR !3を、承認権限のあるユーザーがApprove。本体での追加承認はなく、AWX job5がデモアプリのService selectorだけを復旧 |
+| 復旧確認 | AWX終了後に、アプリがHTTPで正常に応答したことを確認。準備完了のPodと利用可能な接続先（Endpoint）は各1件で、対象アラートは0件。本体は `VERIFIED_RECOVERED`、Step Functionsは `SUCCEEDED` |
 | AI処理 | BedrockのGPT-6.2 Astraを上限2回中2回使用。復旧確認時の追加呼び出しなし |
 | 画面 | Amplify Gen3で、本人のCognitoログイン、保存済み成果物・復旧結果の参照と更新を確認 |
 
 [60秒のデモ](ila-eca/docs/aws/demo.mp4)は保存済みの実測を表示した画面です。[実測の要約](ila-eca/docs/aws/results.json)も掲載しています。
 
 <details>
-<summary>処理・データの流れとAgentCore内部を見る</summary>
+<summary>処理・データの流れとStep Functions・AgentCoreの内部を見る</summary>
 
 [![AWS上の処理とデータの流れ](ila-eca/docs/aws/images/aws-data-flow.png)](ila-eca/docs/aws/images/aws-data-flow.png)
 
+[![Step Functions内部の通常レビューとGitLab承認付き復旧のフロー](ila-eca/docs/aws/images/aws-step-functions-flow.png)](ila-eca/docs/aws/images/aws-step-functions-flow.png)
+
 [![AgentCore内の推論要求・実行・原応答保存](ila-eca/docs/aws/images/aws-agentcore-flow.png)](ila-eca/docs/aws/images/aws-agentcore-flow.png)
 
-Step Functionsは工程を管理し、人による変更承認はGitLabで行います。ECSが変更直前に承認者、承認対象版、変更対象を照合します。AgentCoreではジョブごとに推論を予約し、結果が不明でも自動再送しません。ECSが原応答と根拠を照合し、検査を通過した成果物を登録します。
+Step Functionsは工程を管理し、変更案は承認権限のあるユーザーがGitLabでApproveします。ECSが変更直前に承認者、承認対象版、変更対象を照合します。AgentCoreではジョブごとに推論を予約し、結果が不明でも自動再送しません。ECSが原応答と根拠を照合し、検査を通過した成果物を登録します。
 
 </details>
 
