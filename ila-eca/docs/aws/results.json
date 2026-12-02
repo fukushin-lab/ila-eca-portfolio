@@ -1,0 +1,32 @@
+{
+  "scenario": "Synthetic EKS application Service selector recovery",
+  "status": "VERIFIED_RECOVERED",
+  "step_functions_status": "SUCCEEDED",
+  "gitlab_approval": {
+    "mode": "GITLAB_NATIVE_APPROVAL",
+    "merge_request": 3,
+    "review_commit": "b00c427bef0fed0395104bbef551fd2483cc0402",
+    "manifest_sha256": "a7c5dde2d3169f1781eff436043aa69f2595d8dec5d87a4b2ab2004526e72656"
+  },
+  "awx_job_id": 5,
+  "independent_verification": {
+    "observed_after_awx": true,
+    "ready_pods": 1,
+    "ready_endpoints": 1,
+    "probe_success": 1.0,
+    "active_alerts": 0,
+    "model_called": false
+  },
+  "model": {
+    "id": "us.openai.gpt-6.2-astra",
+    "region": "us-east-1",
+    "calls_used": 2,
+    "calls_limit": 2
+  },
+  "interface": {
+    "amplify_generation": 3,
+    "deployment_status": "SUCCEEDED",
+    "cognito_sign_in_verified": true,
+    "saved_results_read_and_refresh_verified": true
+  }
+}

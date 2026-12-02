@@ -1,0 +1,13 @@
+- name: Read the pinned synthetic Service using the dedicated credential
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Read Service without sending a change
+      ila_demo_service:
+        operation: READ
+        expected_service_uid: "{{ expected_service_uid }}"
+      register: observed
+    - name: Report the read result only
+      ansible.builtin.debug:
+        msg: "Read-only check passed for Service UID {{ observed.service_uid }}; no repair was sent."

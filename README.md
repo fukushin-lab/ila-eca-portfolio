@@ -4,6 +4,8 @@
 
 **閉域環境の構築・運用や、既存環境のクラウドリフトの経験をもとに、設計・障害調査・会議内容の確認・承認管理を一つにまとめたAIツールを開発しました。**
 
+ローカル版に加えて、**[AWS上でも実装・構築](#awsでの実装構築)**し、障害調査から承認・復旧確認までを実機で確認しました。
+
 - ILA = Infrastructure Lifecycle Agent（インフラライフサイクル・エージェント）
 インフラの構築・変更管理・障害対応・クラウド移行などを支援するAIエージェント。
 
@@ -300,6 +302,38 @@ Kubernetes上で、Webからの要求を受け付けるコンテナと、キュ�
 | 推論・資料・音声   | Ollama、OpenAI API（GPT-6.2 Astra・GPT-6.2 Sol）、チャンク化・検索順位統合、ローカル音声認識 |
 | IaC検査・外部接続 | Terraform JSON、python-hcl2／Lark、MCP Streamable HTTP、REST API       |
 | 復旧実証・テスト   | kind／Kubernetes、Prometheus、AWX、Ansible、Python unittest、Node.js     |
+
+## AWSでの実装・構築
+
+ILA/ECA本体をAWS上に実装し、検証環境にデプロイしました。主要なAWSリソースを手動で構築し、ローカル版の処理をAWSで動かすために、Web画面、非同期ジョブ、AI推論、データ保存の役割を分けました。
+
+Web画面はAmplify HostingとCognito、APIはAPI GatewayとLambdaで構成しました。画面から受け付けた依頼は、Step Functionsが管理し、ECS Fargateのワーカーが非同期で処理します。AI処理はAgentCore Runtime上のLangGraphからAmazon Bedrockを呼び出す構成とし、案件・ジョブの状態はRDS for PostgreSQL、資料・成果物・原応答はS3に保存します。検証対象アプリとGitLab・AWX・Prometheusは、本体の実行基盤とは分けてEKSに配置しました。
+
+[![ILA/ECA本体をAWSに配置した構成図](ila-eca/docs/aws/images/aws-architecture.png)](ila-eca/docs/aws/images/aws-architecture.png)
+
+AWS上では、Cognitoログイン、案件作成と資料登録、ECSでの非同期処理、EKSへの読み取り接続を確認しました。架空のEKS検証アプリでは、実モデルによる原因調査と対応計画から、本人のGitLab標準Approve、変更直前の承認・対象版の再照合、AWXでの限定復旧までを確認しました。
+
+| 項目 | 確認結果 |
+|---|---|
+| 承認と変更 | GitLab MR !3を本人がApprove。本体での追加承認はなく、AWX job5がデモアプリのService selectorだけを復旧 |
+| 復旧確認 | AWX終了後の新しい観測で、Ready Pod 1、Ready Endpoint 1、HTTP監視成功、対象アラート0を確認。本体は `VERIFIED_RECOVERED`、Step Functionsは `SUCCEEDED` |
+| AI処理 | BedrockのGPT-6.2 Astraを上限2回中2回使用。復旧確認時の追加呼び出しなし |
+| 画面 | Amplify Gen3で、本人のCognitoログイン、保存済み成果物・復旧結果の参照と更新を確認 |
+
+[60秒のデモ](ila-eca/docs/aws/demo.mp4)は保存済みの実測を表示した画面です。[実測の要約](ila-eca/docs/aws/results.json)も掲載しています。
+
+<details>
+<summary>処理・データの流れとAgentCore内部を見る</summary>
+
+[![AWS上の処理とデータの流れ](ila-eca/docs/aws/images/aws-data-flow.png)](ila-eca/docs/aws/images/aws-data-flow.png)
+
+[![AgentCore内の推論要求・実行・原応答保存](ila-eca/docs/aws/images/aws-agentcore-flow.png)](ila-eca/docs/aws/images/aws-agentcore-flow.png)
+
+Step Functionsは工程を管理し、人による変更承認はGitLabで行います。ECSが変更直前に承認者、承認対象版、変更対象を照合します。AgentCoreではジョブごとに推論を予約し、結果が不明でも自動再送しません。ECSが原応答と根拠を照合し、検査を通過した成果物を登録します。
+
+</details>
+
+**掲載コード**　[AWS業務処理](ila-eca/APP/ILA_ECA_REAL_DISCOVERY_LAB/aws_app/)・[AgentCore側のAI処理](ila-eca/APP/ILA_ECA_REAL_DISCOVERY_LAB/aws_ai/)・[Bedrock接続](ila-eca/APP/ILA_ECA_REAL_DISCOVERY_LAB/llm/bedrock.py)・[AWS画面](ila-eca/aws/frontend/)・[Step Functions](ila-eca/aws/workflows/job.asl.json)・[AWXジョブ](ila-eca/aws/lab/demo/)
 
 ## 公開するコード・資料
 

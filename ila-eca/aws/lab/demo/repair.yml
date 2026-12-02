@@ -1,0 +1,13 @@
+- name: Apply exactly one externally reviewed LAB selector change
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Apply the pinned change with UID version and selector preconditions
+      ila_demo_service:
+        operation: CHANGE
+        expected_service_uid: "{{ expected_service_uid }}"
+        change: "{{ approved_change }}"
+    # This template is not an approval gate. Its caller must verify the exact
+    # GitLab review manifest and reviewer before launch. Setup never launches it.
+    # Successful patch acceptance is not proof of application recovery.

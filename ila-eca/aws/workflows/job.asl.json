@@ -1,0 +1,121 @@
+{
+  "Comment": "Standard workflow. ECS owns business validation, AgentCore owns AI. No automatic retry of inference; human approval is DB/version checked.",
+  "StartAt": "SelectWork",
+  "TimeoutSeconds": 3600,
+  "States": {
+    "SelectWork": {
+      "Type": "Choice",
+      "Choices": [{"Variable": "$.repair_id", "IsPresent": true, "Next": "RunRecoveryAction"}],
+      "Default": "RunBusinessJob"
+    },
+    "RunRecoveryAction": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::ecs:runTask.sync",
+      "TimeoutSeconds": 1800,
+      "Parameters": {
+        "LaunchType": "FARGATE",
+        "PlatformVersion": "1.4.0",
+        "Cluster": "${cluster_arn}",
+        "TaskDefinition": "${task_definition_arn}",
+        "NetworkConfiguration": {"AwsvpcConfiguration": {"Subnets": ${subnets_json}, "SecurityGroups": ${worker_sg_json}, "AssignPublicIp": "ENABLED"}},
+        "Overrides": {"ContainerOverrides": [{"Name": "business", "Command": ["ILA_ECA_REAL_DISCOVERY_LAB.aws_app.recovery_worker"], "Environment": [{"Name": "REPAIR_ID", "Value.$": "$.repair_id"}]}]}
+      },
+      "ResultPath": null,
+      "Catch": [{"ErrorEquals": ["States.ALL"], "ResultPath": "$.task_failure", "Next": "RecordRepairFailure"}],
+      "Next": "GetRepairState"
+    },
+    "GetRepairState": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {"FunctionName": "${workflow_lambda_arn}", "Payload": {"action": "repair-status", "repair_id.$": "$.repair_id"}},
+      "ResultSelector": {"status.$": "$.Payload.status"},
+      "ResultPath": "$.repair",
+      "Next": "RepairGate"
+    },
+    "RepairGate": {
+      "Type": "Choice",
+      "Choices": [
+        {"Variable": "$.repair.status", "StringEquals": "PLAN_ACCEPTED", "Next": "RunRecoveryAction"},
+        {"Variable": "$.repair.status", "StringEquals": "EXECUTION_REQUESTED", "Next": "RunRecoveryAction"},
+        {"Variable": "$.repair.status", "StringEquals": "AWAITING_CHANGE_REVIEW", "Next": "WaitForChangeReview"},
+        {"Variable": "$.repair.status", "StringEquals": "VERIFIED_RECOVERED", "Next": "RepairVerified"},
+        {"Variable": "$.repair.status", "StringEquals": "HOLD", "Next": "RepairStopped"},
+        {"Variable": "$.repair.status", "StringEquals": "UNKNOWN", "Next": "RepairStopped"},
+        {"Variable": "$.repair.status", "StringEquals": "PLAN_UNKNOWN", "Next": "RepairStopped"},
+        {"Variable": "$.repair.status", "StringEquals": "FAILED", "Next": "RepairStopped"},
+        {"Variable": "$.repair.status", "StringEquals": "INTERRUPTED", "Next": "RepairStopped"}
+      ],
+      "Default": "RecordRepairFailure"
+    },
+    "WaitForChangeReview": {"Type": "Wait", "Seconds": 30, "Next": "RunRecoveryAction"},
+    "RecordRepairFailure": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {"FunctionName": "${workflow_lambda_arn}", "Payload": {"action": "repair-failed", "repair_id.$": "$.repair_id"}},
+      "ResultPath": null,
+      "Next": "RepairStopped"
+    },
+    "RepairVerified": {"Type": "Succeed", "Comment": "AWX result and independent fresh recovery observations have been saved."},
+    "RepairStopped": {"Type": "Succeed", "Comment": "Stopped/unknown is not proof of a successful change. No automatic resend."},
+    "RunBusinessJob": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::ecs:runTask.sync",
+      "TimeoutSeconds": 1800,
+      "Parameters": {
+        "LaunchType": "FARGATE",
+        "PlatformVersion": "1.4.0",
+        "Cluster": "${cluster_arn}",
+        "TaskDefinition": "${task_definition_arn}",
+        "NetworkConfiguration": {"AwsvpcConfiguration": {"Subnets": ${subnets_json}, "SecurityGroups": ${worker_sg_json}, "AssignPublicIp": "ENABLED"}},
+        "Overrides": {"ContainerOverrides": [{"Name": "business", "Environment": [{"Name": "JOB_ID", "Value.$": "$.job_id"}]}]}
+      },
+      "ResultPath": null,
+      "Catch": [{"ErrorEquals": ["States.ALL"], "ResultPath": "$.task_failure", "Next": "RecordFailure"}],
+      "Next": "GetBusinessState"
+    },
+    "GetBusinessState": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {"FunctionName": "${workflow_lambda_arn}", "Payload": {"action": "status", "job_id.$": "$.job_id"}},
+      "ResultSelector": {"status.$": "$.Payload.status"},
+      "ResultPath": "$.business",
+      "Next": "ReviewGate"
+    },
+    "ReviewGate": {
+      "Type": "Choice",
+      "Choices": [
+        {"Variable": "$.business.status", "StringEquals": "APPROVED", "Next": "AuthorizeReviewedVersion"},
+        {"Variable": "$.business.status", "StringEquals": "AUTHORIZED_NO_EXECUTION", "Next": "ReviewAuthorized"},
+        {"Variable": "$.business.status", "StringEquals": "REJECTED", "Next": "ReviewStopped"},
+        {"Variable": "$.business.status", "StringEquals": "HOLD", "Next": "ReviewStopped"},
+        {"Variable": "$.business.status", "StringEquals": "INTERRUPTED", "Next": "ReviewStopped"},
+        {"Variable": "$.business.status", "StringEquals": "FAILED", "Next": "ReviewStopped"},
+        {"Variable": "$.business.status", "StringEquals": "AWAITING_REVIEW", "Next": "WaitForHuman"}
+      ],
+      "Default": "RecordFailure"
+    },
+    "WaitForHuman": {"Type": "Wait", "Seconds": 30, "Next": "GetBusinessState"},
+    "AuthorizeReviewedVersion": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {"FunctionName": "${workflow_lambda_arn}", "Payload": {"action": "authorize", "job_id.$": "$.job_id"}},
+      "ResultSelector": {"status.$": "$.Payload.status"},
+      "ResultPath": "$.authorization",
+      "Next": "RecheckAuthorizationOutcome"
+    },
+    "RecheckAuthorizationOutcome": {
+      "Type": "Choice",
+      "Choices": [{"Variable": "$.authorization.status", "StringEquals": "AUTHORIZED_NO_EXECUTION", "Next": "ReviewAuthorized"}],
+      "Default": "ReviewStopped"
+    },
+    "RecordFailure": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {"FunctionName": "${workflow_lambda_arn}", "Payload": {"action": "failed", "job_id.$": "$.job_id"}},
+      "ResultPath": null,
+      "Next": "ReviewStopped"
+    },
+    "ReviewAuthorized": {"Type": "Succeed", "Comment": "Review authorization recorded. No target infrastructure/product change is executed."},
+    "ReviewStopped": {"Type": "Succeed", "Comment": "Stopped/HOLD is a business outcome, not proof of successful design or AWS operation."}
+  }
+}

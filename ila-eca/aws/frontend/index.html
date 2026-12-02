@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>ILA / ECA — AWS検証ポータル</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.mjs"></script>
+</head>
+<body>
+  <header>
+    <div><p class="eyebrow">ILA / ECA</p><h1>AWS検証ポータル</h1></div>
+    <div class="identity"><span id="identity">未ログイン</span><button id="login" type="button">ログイン</button><button id="logout" type="button" hidden>ログアウト</button></div>
+  </header>
+  <main>
+    <p class="notice">架空資料のオンライン検証用です。閉域資料は登録しないでください。成果物の承認は、実際の構築・変更実行の許可や実行を意味しません。</p>
+    <p id="message" role="status" aria-live="polite">設定を読み込んでいます。</p>
+    <section class="card" id="cases-panel">
+      <h2>1. 案件を選ぶ</h2>
+      <label for="case">参照権限のある案件</label>
+      <div class="row"><select id="case" disabled><option value="">ログインしてください</option></select><button id="refresh-cases" type="button" disabled>更新</button></div>
+      <details><summary>案件を作成する</summary><form id="new-case"><label for="case-title">案件名</label><input id="case-title" required maxlength="200" autocomplete="off"><button type="submit" disabled>架空資料用の案件を作成</button></form></details>
+    </section>
+    <section class="card">
+      <h2>2. 資料を登録する</h2>
+      <p>テキスト・JSON・Markdown（1ファイル最大2 MiB）。ファイル名と原文を保持します。</p>
+      <form id="upload"><label for="material-file">追加資料</label><input id="material-file" type="file" accept=".txt,.json,.md,.csv,.yaml,.yml,.log" required><label for="material-kind">資料の役割</label><select id="material-kind"><option value="REQUIREMENT">要件</option><option value="ENVIRONMENT">環境資料</option><option value="TECHNICAL">技術資料</option></select><button type="submit" disabled>案件に登録</button></form>
+      <div id="materials" aria-live="polite"></div>
+    </section>
+    <section class="card">
+      <h2>3. 依頼を登録する</h2>
+      <form id="new-job">
+        <label for="route">経路</label><select id="route"><option value="G">G — AWS設計生成</option><option value="C">C — 障害調査の次の一手</option></select>
+        <details>
+          <summary>G / Cの入力形式と記入例</summary>
+          <p>以下は編集用の書式例です。【記入】・対象名・日時を実際の依頼に合わせて直してください。経路を変えても入力は書き換えません。</p>
+          <h3>G — AWS設計生成</h3>
+          <pre id="example-g"></pre>
+          <p class="hint">初案はDRAFTです。詳細化する版ではstageをFINALIZEにします。FINALIZEには同じ案件のG初案が必要です。DRAFTでは実行可能なTerraform案の生成を必須にしません。</p>
+          <h3>C — 障害調査の次の一手</h3>
+          <pre id="example-c"></pre>
+          <p class="hint">日時のZはUTCです。occurred_atとwindowを実際の発生・観測期間へ変更してください。baseline_refが不明ならnull、根拠資料は上の一覧で選び、evidence_selectionsは[]のままにします。</p>
+        </details>
+        <button id="insert-example" type="button">選択した経路の入力例を挿入</button>
+        <label for="request-input">原入力（既存経路の入力スキーマに従うJSON）</label>
+        <textarea id="request-input" required rows="12" spellcheck="false" placeholder="上の入力形式を参照するか、「入力例を挿入」して編集してください。"></textarea>
+        <p class="hint">チェックした資料の版を添付します。改訂時は、直前の同じ経路で使用した資料と前案もサーバー側で引き継ぎます。通信再試行は同じ依頼キー、入力・選択資料を変更した新しい版は新しい依頼キーになります。</p>
+        <button type="submit" disabled>非同期ジョブを開始</button>
+      </form>
+    </section>
+    <section class="card">
+      <h2>4. 調査・設計の成果物</h2>
+      <div id="case-jobs"></div>
+      <form id="find-job"><label for="job-id">ジョブID</label><div class="row"><input id="job-id" required autocomplete="off" pattern="[A-Za-z0-9_.-]+"><button type="submit" disabled>取得</button></div></form>
+      <div id="job-status" aria-live="polite"></div>
+      <div id="artifacts"></div>
+      <details><summary>成果物レビュー（実変更の承認とは別）</summary>
+      <form id="review" hidden>
+        <p id="approval-target"></p>
+        <p class="hint">作成者と異なる、案件のREVIEWER権限を持つ利用者が成果物を確認します。この記録で復旧処理を起動することはありません。実変更の承認はGitLabで行います。</p>
+        <label for="review-decision">成果物レビュー</label><select id="review-decision"><option value="APPROVED">承認する</option><option value="REJECTED">差戻す</option></select>
+        <button type="submit" disabled>表示した版・ハッシュに対して記録</button>
+      </form>
+      </details>
+      <details><summary>状態の詳細</summary><pre id="job-detail"></pre></details>
+    </section>
+    <section class="card">
+      <h2>5. GitLab承認と復旧結果</h2>
+      <p>GitLab標準Approveで変更前に本人が承認します。AWX実行後は、新しい読み取りで復旧を確認します。ここには保存済みの調査・承認・復旧記録を表示します。</p>
+      <button id="refresh-repairs" type="button" disabled>選択案件の復旧状態を更新</button>
+      <div id="case-repairs" aria-live="polite"></div>
+    </section>
+  </main>
+  <footer>案件・資料・成果物の権限と対象版は、バックエンドでも検証します。</footer>
+</body>
+</html>
